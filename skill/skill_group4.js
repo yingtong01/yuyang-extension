@@ -34,27 +34,40 @@
             event.targets=game.filterPlayer(target=>{
                 return target!=player&&target.countCards("he",card=>card.name=="jiu")>0;
             });
+
             event.targets=event.targets.filter(target=>{
                 return get.attitude(target,player)>0;
             });
+
             "step 1";
-            if(event.targets.length){
-                var target=event.targets.shift();
-                target.chooseToDiscard(
-                    "he",
-                    card=>card.name=="jiu",
-                    "嗜酒：是否弃置一张【酒】令"+get.translation(player)+"回复1点体力？"
-                ).set("ai",card=>{
-                    return get.attitude(_status.event.player,player)>0?10:-1;
-                });
-                event.target=target;
+            // 没有符合条件的角色时，直接结束，避免读取上一次的选择结果。
+            if(!event.targets.length){
+                event.finish();
+                return;
             }
+
+            var target=event.targets.shift();
+
+            target.chooseToDiscard(
+                "he",
+                card=>card.name=="jiu",
+                "嗜酒：是否弃置一张【酒】令"+get.translation(player)+"回复1点体力？"
+            ).set("ai",card=>{
+                return get.attitude(_status.event.player,player)>0?10:-1;
+            });
+
+            event.target=target;
+
             "step 2";
             if(result.bool){
+                // 有角色弃置【酒】，徐磊回复1点体力。
                 player.recover();
-                event.targets=[];
+
+                // 救援成功后结束本次嗜酒事件。
+                event.finish();
             }
             else{
+                // 当前角色拒绝，继续询问下一名符合条件的角色。
                 event.goto(1);
             }
         },
@@ -950,6 +963,25 @@
                 }
             });
 
+            // 保存需要恢复的角色原始样式
+            event.highlightedTargets=[];
+
+            // 给所有符合条件的角色添加绿色高亮
+            event.targets.forEach(target=>{
+                const oldStyle=target.style.outline;
+                const oldOffset=target.style.outlineOffset;
+
+                event.highlightedTargets.push({
+                    target:target,
+                    outline:oldStyle,
+                    outlineOffset:oldOffset,
+                });
+
+                // 绿色轮廓，突出显示可选角色
+                target.style.outline="3px solid #00ff66";
+                target.style.outlineOffset="2px";
+            });
+
             // 弃置任意张牌，弃置数量决定最多可以令多少名角色翻面
             player.chooseToDiscard(
                 "he",
@@ -992,6 +1024,14 @@
                     target.turnOver();
                 });
             }
+
+            // 恢复所有角色原来的样式
+            event.highlightedTargets.forEach(item=>{
+                item.target.style.outline=item.outline;
+                item.target.style.outlineOffset=item.outlineOffset;
+            });
+
+            event.highlightedTargets=[];
         },
 
         "_priority":0,

@@ -68,7 +68,7 @@
             if (!targetsOL.length) return;
 
             /* 3. 所有人同时选 1 张手牌（true = 必须选） */
-            const next = player.chooseCardOL(targetsOL, 'h', true, '选举：展示一张手牌');
+            const next = player.chooseCardOL(targetsOL, 'h', true, '技能“公选”：展示一张手牌');
             next._args.remove('glow_result');          // 去掉客户端高亮提示
             const resultAll = await next.forResult();
 
@@ -80,7 +80,7 @@
             for (let r of resultAll) cards.addArray(r.cards);
 
             // 一次性把 cards 亮给所有人看，用 player 或者任意一名角色都行
-            await player.showCards(cards, '选举：展示的手牌');
+            await player.showCards(cards, '技能“公选”：展示的手牌');
             
             /* 6. 计算最大点数 ---------- */
             const max = cards.map(i => get.number(i)).maxBy(i => i);
@@ -103,7 +103,7 @@
     };
 
     lib.translate.yun_gongxuan='公选';
-    lib.translate.yun_gongxuan_info='出牌阶段限一次，你可以发动一次“选举”，点数最大的角色获得技能“无权”（锁定技，当其他角色成为基本牌或普通锦囊牌的唯一目标时，若你在牌的使用者攻击范围内，你也成为此牌目标）直至本轮结束';
+    lib.translate.yun_gongxuan_info='出牌阶段限一次，你可以令所有角色展示一张手牌，点数最大的角色获得技能“无权”（锁定技，当其他角色成为基本牌或普通锦囊牌的唯一目标时，若你在牌的使用者攻击范围内，你也成为此牌目标）直至本轮结束';
 
     lib.skill.yun_zishi={
         // 【修改】主技能只监听这一个时机
@@ -266,249 +266,562 @@
         trigger:{
             global:"phaseZhunbeiBegin",
         },
+
         filter(event,player){
-            if(event.player != player && player.countCards("h")>0){
-                return true;
-            }
-            else{
-                return false;
-            }
+            return event.player!=player&&player.countCards("h")>0;
         },
+
         content(){
-            'step 0'
-            player.chooseToDiscard(true, '弃一张手牌', 1, 'h');
-            'step 1'
-            if (!result.bool) { event.finish(); return; }
-            event.discardCard = result.cards[0];           // 记下你弃的牌
-            const typeMap = { basic: '基本牌', trick: '锦囊牌', equip: '装备牌' };
-            event.typeText = typeMap[get.type2(event.discardCard, false)] || '牌';
-            event.target = trigger.player;                 // 跨 step 保存
-            event.target.chooseControl( '交一张' + event.typeText,'受到 1 点伤害')
-            .set('prompt', get.translation(player) + '发动了“头筹”，请选择一项');
-            'step 2'
-            if (result.control === '受到 1 点伤害') {
+            "step 0"
+            // 弃置一张手牌
+            player.chooseToDiscard(true,"弃一张手牌",1,"h");
+
+            "step 1"
+            if(!result.bool){
+                event.finish();
+                return;
+            }
+
+            // 记录弃置的牌
+            event.discardCard=result.cards[0];
+
+            // 统一使用二级类型进行判断
+            // 普通锦囊牌和延时锦囊牌均按锦囊牌处理
+            event.discardType=get.type2(event.discardCard,false);
+
+            const typeMap={
+                basic:"基本牌",
+                trick:"锦囊牌",
+                equip:"装备牌",
+            };
+
+            event.typeText=typeMap[event.discardType]||"牌";
+
+            // 记录目标角色
+            event.target=trigger.player;
+
+            // 令目标角色选择交牌或受到伤害
+            event.target.chooseControl(
+                "交一张"+event.typeText,
+                "受到 1 点伤害"
+            ).set(
+                "prompt",
+                get.translation(player)+"发动了“头筹”，请选择一项"
+            );
+
+            "step 2"
+            if(result.control==="受到 1 点伤害"){
                 event.target.damage(1);
                 event.finish();
-            } else {
-                event.target.chooseCard('he', 1, '请选择一张' + event.typeText + '交给' + get.translation(player), function (card) {
-                    return get.type(card) === get.type(_status.event.discardCard); // 类型必须相同
-                }).set('discardCard', event.discardCard).set('ai', get.unuseful2);
             }
-            'step 3'
-            if (result.bool && result.cards && result.cards.length) {
-                event.target.give(result.cards, player);
-            } else {
+            else{
+                event.target.chooseCard(
+                    "he",
+                    1,
+                    "请选择一张"+event.typeText+"交给"+get.translation(player),
+                    function(card){
+                        // 使用二级类型比较，兼容延时锦囊牌
+                        return get.type2(card,false)===_status.event.discardType;
+                    }
+                ).set(
+                    "discardType",
+                    event.discardType
+                ).set(
+                    "ai",
+                    get.unuseful2
+                );
+            }
+
+            "step 3"
+            if(result.bool&&result.cards&&result.cards.length){
+                // 目标角色交出符合类型的牌
+                event.target.give(result.cards,player);
+            }
+            else{
+                // 无法交牌则受到一点伤害
                 event.target.damage(1);
             }
         },
     };
 
-    lib.translate.yun_touchou='头筹';
-    lib.translate.yun_touchou_info='其他角色的准备阶段，你可以弃置一张手牌，令该角色选择一项：1.交给你一张与弃置牌类型相同的牌；2.你对其造成一点伤害';
+    lib.translate.yun_touchou="头筹";
+    lib.translate.yun_touchou_info="其他角色的准备阶段，你可以弃置一张手牌，令该角色选择一项：1.交给你一张与弃置牌类型相同的牌；2.你对其造成一点伤害";
+
 
     //高跃嘉技能组
 
-    lib.skill.yun_banzhi={   
-        trigger: { player: "phaseZhunbeiBegin" }, // 准备阶段开始时
+    
+    lib.skill.yun_banzhi = {
+        trigger: {
+            player: "phaseZhunbeiBegin"
+        },
+
         filter: function(event, player) {
             // 场上必须存在至少一名有手牌的角色
-            return game.hasPlayer(function(current){
-                return current.countCards('h') > 0;
+            return game.hasPlayer(function(current) {
+                return current.countCards("h") > 0;
             });
         },
+
         content: function() {
             "step 0"
             // 1. 询问是否发动技能
-            player.chooseBool('是否发动【班制】令所有有手牌的角色展示一张手牌？').set('frequent', true);
-            
+            player.chooseBool("是否发动【班制】令所有有手牌的角色展示一张手牌？")
+                .set("frequent", true);
+
             "step 1"
-            if(result.bool){
-                game.log(player, '发动了', '#g【班制】');
-                // 获取所有有手牌的角色并按座次排序
-                event.targets = game.filterPlayer(function(current){
-                    return current.countCards('h') > 0;
+            if (result.bool) {
+                game.log(player, "发动了", "#g【班制】");
+
+                // 获取所有有手牌的角色，并按照座次排序
+                event.targets = game.filterPlayer(function(current) {
+                    return current.countCards("h") > 0;
                 }).sortBySeat();
-                event.dict = []; // 用于记录展示的牌和点数
-                event.num = 0;   // 循环计数器
+
+                // 保存展示信息
+                event.dict = [];
+                event.num = 0;
             } else {
                 event.finish();
             }
 
             "step 2"
-            // 2. 依次令角色展示手牌
-            if(event.num < event.targets.length) {
+            // 2. 依次令所有有手牌的角色选择一张手牌
+            if (event.num < event.targets.length) {
                 var current = event.targets[event.num];
-                current.chooseCard('h', true, '请展示一张手牌用于【班制】比点').set('ai', function(card){
-                    // AI逻辑：尽量展示点数大的牌（如果是敌人）或点数小的牌（如果是队友）
-                    return get.number(card); 
-                });
+
+                current.chooseCard("h", true, "请展示一张手牌用于【班制】比点")
+                    .set("ai", function(card) {
+                        // AI倾向于选择点数较大的牌
+                        return get.number(card);
+                    });
             } else {
-                // 展示完毕，跳到比点阶段
+                // 所有人选择完毕，进入统一展示阶段
                 event.goto(4);
             }
 
             "step 3"
-            if(result.bool){
+            // 记录当前角色选择的牌
+            if (result.bool && result.cards && result.cards.length > 0) {
                 var card = result.cards[0];
                 var current = event.targets[event.num];
+
                 event.dict.push({
                     player: current,
                     card: card,
                     num: get.number(card)
                 });
             }
+
             event.num++;
             event.goto(2);
 
             "step 4"
-            // 3. 寻找点数最大的角色
+            // 3. 计算最大点数，并整理统一展示所需的数据
             var cardsToShow = [];
-            for(var i = 0; i < event.dict.length; i++) {
-                var info = event.dict[i];
-                info.player.showCards(info.card); // 统一亮牌
-                cardsToShow.push(info.card);
-            }
+            var playersToShow = [];
+
             var max_num = -1;
-            for(var i = 0; i < event.dict.length; i++){
-                if(event.dict[i].num > max_num) max_num = event.dict[i].num;
+
+            for (var i = 0; i < event.dict.length; i++) {
+                var info = event.dict[i];
+
+                cardsToShow.push(info.card);
+                playersToShow.push(info.player);
+
+                if (info.num > max_num) {
+                    max_num = info.num;
+                }
             }
-            
+
+            // 找出所有最大点数的角色
             event.max_targets = [];
-            for(var i = 0; i < event.dict.length; i++){
-                if(event.dict[i].num === max_num){
+
+            for (var i = 0; i < event.dict.length; i++) {
+                if (event.dict[i].num === max_num) {
                     event.max_targets.push(event.dict[i].player);
                 }
             }
+
             event.max_targets.sortBySeat();
-            game.log(event.max_targets, '展示的手牌点数最大（', '#y' + max_num + '点', '），成为目标角色');
-            
-            event.target_num = 0; // 目标角色结算计数器
-            game.delay();
+
+            // 4. 为统一展示界面生成唯一编号
+            event.videoId = lib.status.videoId++;
+
+            // 生成全局提示条的唯一编号
+            event.noticeId = "yun_banzhi_notice_" + event.videoId;
+
+            // 整理所有目标角色的名称
+            var targetNames = [];
+
+            for (var i = 0; i < event.max_targets.length; i++) {
+                targetNames.push(get.translation(event.max_targets[i]));
+            }
+
+            // 在所有客户端创建全局提示条
+            game.broadcastAll(function(id, text) {
+                // 如果提示条不存在，就创建一个
+                var node = document.getElementById(id);
+
+                if (!node) {
+                    node = document.createElement("div");
+                    node.id = id;
+
+                    // 设置提示条样式
+                    node.style.cssText = [
+                        "position:fixed",
+                        "top:30%",
+                        "left:50%",
+                        "transform:translateX(-50%)",
+                        "z-index:99999",
+                        "min-width:260px",
+                        "max-width:80vw",
+                        "padding:12px 24px",
+                        "border:2px solid #d6b46a",
+                        "border-radius:8px",
+                        "background:rgba(25,25,25,0.92)",
+                        "color:#ffffff",
+                        "font-size:18px",
+                        "font-weight:bold",
+                        "text-align:center",
+                        "line-height:1.7",
+                        "white-space:pre-line",
+                        "box-shadow:0 3px 12px rgba(0,0,0,0.5)",
+                        "pointer-events:none"
+                    ].join(";");
+
+                    document.body.appendChild(node);
+                }
+
+                // 更新提示内容
+                node.textContent = text;
+            }, event.noticeId,
+                "【班制】目标确认\n以下角色成为本次技能目标：\n" +
+                targetNames.join("、") 
+            );
+
+            // 在所有客户端创建统一展示界面
+            game.broadcastAll(function(players, cards, id, source) {
+                // 使用引擎原生方式创建卡牌展示界面
+                var dialog = ui.create.dialog(
+                    get.translation(source) + "发动了【班制】——展示所有手牌",
+                    cards
+                );
+
+                dialog.videoId = id;
+
+                // 为每张牌标注对应角色的名称
+                for (var i = 0; i < players.length; i++) {
+                    var name = get.translation(players[i]);
+
+                    if (dialog.buttons[i]) {
+                        var info = dialog.buttons[i].querySelector(".info");
+
+                        if (info) {
+                            // 不覆盖原有卡牌信息，只追加角色名称
+                            info.insertAdjacentHTML("beforeend", "<br>" + name);
+                        }
+                    }
+                }
+            }, playersToShow, cardsToShow, event.videoId, player);
+
+            // 5. 全场提示最大点数的角色
+            game.log(
+                "#g【班制】",
+                "展示的手牌点数最大（",
+                "#y" + max_num + "点",
+                "），以下角色成为目标：",
+                event.max_targets
+            );
+
+            // 保存并添加目标角色的头像高亮
+            game.broadcastAll(function(targets, source) {
+                targets.forEach(function(target) {
+                    // 保存原来的头像样式
+                    target._yun_banzhi_old_outline = target.style.outline;
+                    target._yun_banzhi_old_outlineOffset = target.style.outlineOffset;
+
+                    // 添加绿色轮廓
+                    target.style.outline = "3px solid #00ff66";
+                    target.style.outlineOffset = "2px";
+
+                    // 弹出提示并添加连线
+                    target.popup("班制目标");
+                    source.line(target, "green");
+                });
+            }, event.max_targets, player);
+
+            // 初始化目标角色结算计数器
+            event.target_num = 0;
+
+            // 等待约5秒
+            game.delayx(5);
 
             "step 5"
-            // 4. 目标角色依次进行选择
-            if(event.target_num < event.max_targets.length){
+            // 6. 关闭统一展示界面
+            game.broadcastAll("closeDialog", event.videoId);
+
+            // 目标角色依次进行选择
+            if (event.target_num < event.max_targets.length) {
                 var target = event.max_targets[event.target_num];
-                var x = target.getDamagedHp(); // 获取已损失体力值
+
+                // 获取当前执行角色名称
+                var currentName = get.translation(target);
+
+                // 将当前角色切换为橙色，其他目标仍然保持绿色
+                game.broadcastAll(function(targets, current, id, text) {
+                    targets.forEach(function(target) {
+                        if (target === current) {
+                            // 当前执行角色：橙色高亮
+                            target.style.outline = "3px solid #ff9800";
+                            target.style.outlineOffset = "3px";
+
+                            target.popup("当前执行【班制】");
+                        } else {
+                            // 其他目标角色：保持绿色高亮
+                            target.style.outline = "3px solid #00ff66";
+                            target.style.outlineOffset = "2px";
+                        }
+                    });
+
+                    // 更新全场提示
+                    var node = document.getElementById(id);
+
+                    if (node) {
+                        node.textContent = text;
+                    }
+                }, event.max_targets, target, event.noticeId,
+                    "【班制】当前执行角色：" + currentName +
+                    "\n请该角色选择执行方式"
+                );
+
+                var x = target.getDamagedHp();
                 event.x_val = x;
+
                 var y = x + 1;
 
-                var prompt1 = '失去1点体力，获得' + y + '名角色各一张牌，然后各还一张';
-                var prompt2 = '令' + get.translation(player) + '摸' + x + '张牌';
+                var prompt1 = "失去1点体力，获得" + y + "名角色各一张牌，然后各还一张";
+                var prompt2 = "令" + get.translation(player) + "摸" + x + "张牌";
 
-                target.chooseControl('opt1', 'opt2').set('choiceList', [prompt1, prompt2]).set('ai', function(){
-                    // 目标AI抉择逻辑
-                    var att = get.attitude(_status.event.player, _status.event.skillOwner);
-                    if(_status.event.x_val === 0) return 'opt2'; // 如果X为0，选2最划算（不掉血，对方摸0张）
-                    if(att > 0) return 'opt2'; // 是友军，让其摸牌
-                    if(_status.event.player.hp > 1) return 'opt1'; // 是敌军且血量安全，选1捣乱
-                    return 'opt2'; // 残血不保，直接选2
-                }).set('x_val', x).set('skillOwner', player).set('prompt', '请选择执行一项');
+                target.chooseControl("opt1", "opt2")
+                    .set("choiceList", [prompt1, prompt2])
+                    .set("ai", function() {
+                        // 目标AI抉择逻辑
+                        var att = get.attitude(
+                            _status.event.player,
+                            _status.event.skillOwner
+                        );
+
+                        if (_status.event.x_val === 0) return "opt2";
+                        if (att > 0) return "opt2";
+                        if (_status.event.player.hp > 1) return "opt1";
+
+                        return "opt2";
+                    })
+                    .set("x_val", x)
+                    .set("skillOwner", player)
+                    .set("prompt", "请选择执行一项");
             } else {
-                event.finish(); // 所有目标结算完毕
+                // 所有目标结算完毕
+                event.goto(13);
             }
 
             "step 6"
+            // 7. 根据目标角色的选择执行相应效果
             var target = event.max_targets[event.target_num];
             var x = event.x_val;
             var y = x + 1;
 
-            if(result.control === 'opt1'){
-                game.log(target, '选择了第一项');
-                target.loseHp(1); // 失去1点体力
-                
-                // 筛选场上有牌的其他角色数量
-                var valid_num = game.filterPlayer(function(current){
-                    return current !== target && current.countCards('he') > 0;
+            if (result.control === "opt1") {
+                // 向所有客户端公布当前角色的选择
+                game.broadcastAll(function(id, text) {
+                    var node = document.getElementById(id);
+
+                    if (node) {
+                        node.textContent = text;
+                    }
+                }, event.noticeId,
+                    "【班制】执行结果\n" +
+                    get.translation(target) +
+                    "选择了方案一：失去1点体力，获得其他角色的牌，然后各还一张。"
+                );
+
+                game.log(target, "选择了第一项");
+
+                // 失去1点体力
+                target.loseHp(1);
+
+                // 统计其他有牌角色的数量
+                var valid_num = game.filterPlayer(function(current) {
+                    return current !== target && current.countCards("he") > 0;
                 }).length;
+
                 var select_num = Math.min(y, valid_num);
 
-                if(select_num > 0){
-                    target.chooseTarget(true, '选择' + select_num + '名角色，各获得其一张牌（稍后各还一张）', select_num, function(card, player, current){
-                        return current !== player && current.countCards('he') > 0;
-                    }).set('ai', function(current){
-                        return get.attitude(_status.event.player, current) < 0 ? 1 : 0; // 尽量抢敌人的牌
+                if (select_num > 0) {
+                    target.chooseTarget(
+                        true,
+                        "选择" + select_num + "名角色，各获得其一张牌（稍后各还一张）",
+                        select_num,
+                        function(card, player, current) {
+                            return current !== player && current.countCards("he") > 0;
+                        }
+                    ).set("ai", function(current) {
+                        // 优先选择敌方角色
+                        return get.attitude(_status.event.player, current) < 0 ? 1 : 0;
                     });
                 } else {
                     // 没有角色可以被抢牌
-                    event.goto(12); 
+                    event.goto(12);
                 }
             } else {
-                game.log(target, '选择了', '#y第二项');
-                if(x > 0){
-                    player.draw(x); // 你（技能发动者）摸牌
+                // 向所有客户端公布当前角色的选择
+                game.broadcastAll(function(id, text) {
+                    var node = document.getElementById(id);
+
+                    if (node) {
+                        node.textContent = text;
+                    }
+                }, event.noticeId,
+                    "【班制】执行结果\n" +
+                    get.translation(target) +
+                    "选择了方案二：令" +
+                    get.translation(player) +
+                    "摸" + x + "张牌。"
+                );
+
+                game.log(target, "选择了", "#y第二项");
+
+                if (x > 0) {
+                    player.draw(x);
                 }
-                event.goto(12); // 该目标结算完毕，跳下一个目标
+
+                // 稍作停顿，让全场能够看清选择结果
+                game.delayx(3);
+
+                event.goto(12);
             }
 
             "step 7"
-            if(result.bool && result.targets){
+            // 8. 记录需要获得牌的角色
+            if (result.bool && result.targets) {
                 event.stolen_targets = result.targets.sortBySeat();
-                event.stolen_idx = 0; // 抢牌循环计数器
-                game.log(event.max_targets[event.target_num], '选择了', event.stolen_targets);
+                event.stolen_idx = 0;
+
+                game.log(
+                    event.max_targets[event.target_num],
+                    "选择了",
+                    event.stolen_targets
+                );
             } else {
                 event.goto(12);
             }
 
             "step 8"
-            // 5. 依次获得牌（抢牌阶段）
-            if(event.stolen_idx < event.stolen_targets.length){
+            // 9. 依次获得其他角色的牌
+            if (event.stolen_idx < event.stolen_targets.length) {
                 var target = event.max_targets[event.target_num];
                 var current_stolen = event.stolen_targets[event.stolen_idx];
-                if(current_stolen.countCards('he') > 0){
-                    // 获得其一张牌
-                    target.gainPlayerCard(current_stolen, 'he', true);
+
+                if (current_stolen.countCards("he") > 0) {
+                    target.gainPlayerCard(current_stolen, "he", true);
                 }
             } else {
-                // 抢牌循环结束，进入还牌循环
+                // 抢牌结束，准备还牌
                 event.stolen_idx = 0;
                 event.goto(10);
             }
 
             "step 9"
+            // 继续抢下一名角色的牌
             event.stolen_idx++;
-            event.goto(8); // 继续抢下一个人的牌
+            event.goto(8);
 
             "step 10"
-            // 6. 依次还牌（还牌阶段）
-            if(event.stolen_idx < event.stolen_targets.length){
+            // 10. 依次将牌还给对应角色
+            if (event.stolen_idx < event.stolen_targets.length) {
                 var target = event.max_targets[event.target_num];
                 var current_stolen = event.stolen_targets[event.stolen_idx];
 
-                if(target.countCards('he') > 0){
-                    target.chooseCard('he', true, '请选择还给 ' + get.translation(current_stolen) + ' 的一张牌').set('ai', function(card){
-                        // 给队友还大点数/有价值的牌，给敌人还废牌
-                        var att = get.attitude(_status.event.player, _status.event.target);
+                if (target.countCards("he") > 0) {
+                    target.chooseCard(
+                        "he",
+                        true,
+                        "请选择还给 " + get.translation(current_stolen) + " 的一张牌"
+                    ).set("ai", function(card) {
+                        // 给队友还价值较高的牌，给敌人还价值较低的牌
+                        var att = get.attitude(
+                            _status.event.player,
+                            _status.event.target
+                        );
+
                         return att > 0 ? 10 - get.value(card) : -get.value(card);
-                    }).set('target', current_stolen);
+                    }).set("target", current_stolen);
                 } else {
-                    // 没牌可还了，跳过这一个
+                    // 没有牌可还，跳过该角色
                     event.stolen_idx++;
-                    event.goto(10); 
+                    event.goto(10);
                 }
             } else {
-                // 全部还完
+                // 全部还牌结束
                 event.goto(12);
             }
 
             "step 11"
-            if(result.bool && result.cards && result.cards.length > 0){
+            // 11. 将选择的牌交还给对应角色
+            if (result.bool && result.cards && result.cards.length > 0) {
                 var target = event.max_targets[event.target_num];
                 var current_stolen = event.stolen_targets[event.stolen_idx];
+
                 target.give(result.cards, current_stolen);
             }
+
             event.stolen_idx++;
-            event.goto(10); // 继续还下一个人的牌
+            event.goto(10);
 
             "step 12"
-            // 7. 当前目标角色全部结算完毕，处理下一个目标角色（如果有多人点数最大）
+            // 当前目标角色结算完毕
             event.target_num++;
-            event.goto(5);
+
+            if (event.target_num < event.max_targets.length) {
+                // 继续结算下一个最大点数角色
+                event.goto(5);
+            } else {
+                // 所有目标结算结束
+                event.goto(13);
+            }
+
+            "step 13"
+            // 12. 恢复所有目标角色原来的头像样式
+            game.broadcastAll(function(targets) {
+                targets.forEach(function(target) {
+                    target.style.outline =
+                        target._yun_banzhi_old_outline || "";
+
+                    target.style.outlineOffset =
+                        target._yun_banzhi_old_outlineOffset || "";
+
+                    delete target._yun_banzhi_old_outline;
+                    delete target._yun_banzhi_old_outlineOffset;
+                });
+            }, event.max_targets);
+
+            // 关闭所有客户端的全局提示条
+            game.broadcastAll(function(id) {
+                var node = document.getElementById(id);
+
+                if (node && node.parentNode) {
+                    node.parentNode.removeChild(node);
+                }
+            }, event.noticeId);
+
+            event.finish();
         }
     };
 
+
     lib.translate.yun_banzhi='班制';
-    lib.translate.yun_banzhi_info='准备阶段限一次，你可以进行一次“选举”，目标角色选择一项执行：1.失去一点体力，获得X名角色各一张牌，然后依次还给这些角色各一张牌；2.令你摸X张牌（X为目标角色已损失的体力值）';
+    lib.translate.yun_banzhi_info='准备阶段限一次，你可以令所有角色展示一张手牌，点数最大的角色选择一项执行：1.失去一点体力，获得X名角色各一张牌，然后依次还给这些角色各一张牌；2.令你摸X张牌（X为目标角色已损失的体力值）';
 
     lib.skill.yun_fujia={
         trigger:{
@@ -844,7 +1157,7 @@
     };
 
     lib.translate.yun_yuxing='愈醒';
-    lib.translate.yun_yuxing_info='觉醒技，准备阶段，若你已经至少回复过三点体力，你失去‘存泽’，获得‘转胜’';
+    lib.translate.yun_yuxing_info='觉醒技，准备阶段，若你已经至少回复过三点体力，你失去‘存泽’，获得‘转胜’（每轮开始时，你可以与一名非主公角色互换座次，若你为主公，你可以交换两名其他角色的座次）';
 
     //黄健技能组
 
@@ -1548,6 +1861,7 @@
     lib.translate.yun_paishi='牌师';
     lib.translate.yun_paishi_info=' 若你于一个回合内失去过不少于两张牌，你可以在该结束阶段观看一名其他角色的手牌，根据其手牌中的花色数执行以下效果：一种：获得其一张手牌；两种，对其造成一点伤害；三种，令其翻面；四种，其选择与一名角色交换手牌';
 
+    
     lib.skill.yun_neiheng={
         audio:2,
         trigger:{
@@ -1573,7 +1887,25 @@
                 event.finish();
                 return;
             }
+
             event.target=result.targets[0];
+
+            // 显示技能发动者、技能名称及目标
+            player.logSkill("yun_neiheng",event.target);
+
+            // 全局日志说明发动关系
+            game.log(
+                player,
+                "对",
+                event.target,
+                "发动了技能",
+                "#g【内衡】"
+            );
+
+            // 在发动者与目标之间绘制绿色连线
+            player.line(event.target,"green");
+
+            // 弃置目标角色的一张牌
             player.discardPlayerCard(
                 event.target,
                 "he",
@@ -1585,13 +1917,16 @@
                 event.finish();
                 return;
             }
+
             var card=result.cards[0];
-            // 若弃置的不是装备牌
+
+            // 若弃置的不是装备牌，目标角色摸一张牌
             if(get.type(card)!="equip"){
                 event.target.draw();
             }
         },
     };
+
 
     lib.skill.yun_neiheng_die={
         trigger:{
