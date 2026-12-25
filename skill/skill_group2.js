@@ -1007,7 +1007,7 @@
                     }).join("、");
             },
         },
-        group:[
+        group: [
             "yun_daizheng_discard",
             "yun_daizheng_judge",
             "yun_daizheng_use",
@@ -1289,57 +1289,70 @@
         },
     };
 
-    lib.skill.yun_daizheng_return={
-        trigger:{
-            global:"phaseAfter",
+    lib.skill.yun_daizheng_return = {
+        // 监听全场角色的回合结束，不依赖郑纬峙本人是否在场
+        trigger: {
+            global: "phaseAfter",
         },
-        forced:true,
-        filter(event,player){
-            let players=
-                game.players.concat(
-                    game.dead || [],
-                    game.outplayers || []
-                );
-            return players.some(function(current){
-                return current
-                &&
-                current.storage
-                &&
-                current.storage.yun_daizheng_out
-                &&
-                current.storage.yun_daizheng_target
-                ==
-                event.player;
+
+        // 强制触发，不弹出发动询问
+        forced: true,
+
+        // 不显示额外的技能发动提示
+        popup: false,
+
+        // 全局辅助技能，不作为普通可获得技能使用
+        charlotte: true,
+
+        filter: function (event, player) {
+            // 获取所有可能处于游戏中的角色，包括移出游戏的角色
+            var players = game.players.concat(
+                game.dead || [],
+                game.outplayers || []
+            );
+
+            // 只要存在一个因【怠政】移出游戏、
+            // 且记录的目标正好是当前回合角色的角色，就触发
+            return players.some(function (current) {
+                return current &&
+                    current.storage &&
+                    current.storage.yun_daizheng_out &&
+                    current.storage.yun_daizheng_target == event.player;
             });
         },
-        content(){
-            game.log(
-                "【怠政】恢复技能触发"
+
+        content: function() {
+            // 获取所有可能需要检查的角色
+            var players = game.players.concat(
+                game.dead || [],
+                game.outplayers || []
             );
-            let players=
-                game.players.concat(
-                    game.dead || [],
-                    game.outplayers || []
-                );
-            let target=
-                players.find(function(current){
-                    return current
-                    &&
-                    current.storage
-                    &&
-                    current.storage.yun_daizheng_out
-                    &&
-                    current.storage.yun_daizheng_target
-                    ==
-                    trigger.player;
-                });
-            if(target){
+
+            // 找到需要返回游戏的郑纬峙
+            var target = players.find(function(current) {
+                return current &&
+                    current.storage &&
+                    current.storage.yun_daizheng_out &&
+                    current.storage.yun_daizheng_target == trigger.player;
+            });
+
+            if (target) {
+
+                // 清除【怠政】状态
                 delete target.storage.yun_daizheng_out;
                 delete target.storage.yun_daizheng_target;
+
+                // 让郑纬峙返回游戏
                 target.in();
+
+                game.log(target, "因【怠政】返回了游戏");
             }
         },
     };
+
+    // 注册【怠政】专属全局监听技能
+    // 必须在 yun_daizheng_return 定义之后执行
+    game.addGlobalSkill("yun_daizheng_return");
 
     lib.translate.yun_wangshi='罔释';
     lib.translate.yun_wangshi_info='每轮限一次，一名其他角色的回合开始阶段，你可以令其视为使用一张【调虎离山】';
@@ -1493,40 +1506,57 @@
             },
 
             //调虎离山触发
-            diaohulishan:{
-                trigger:{
-                    global:"useCardAfter",
-                },
-                forced:true,
-                filter(event,player){
-                    return event.card
-                    &&
-                    event.card.name=="diaohulishan";
+            // 调虎离山触发
+            diaohulishan: {
+                trigger: {
+                    global: "useCardAfter",
                 },
 
-                content(){
-                    game.log(
-                        "翳替：检测到调虎离山"
-                    );
-                    "step 0"
-                    event.list=[];
-                    let current=player.next;
-                    while(current!=player){
-                        event.list.push(current);
-                        current=current.next;
+                forced: true,
+
+                filter: function(event, player) {
+                    // 必须是调虎离山
+                    if (!event.card || event.card.name != "diaohulishan") {
+                        return false;
                     }
-                    event.index=0;
+
+                    // 检查本次调虎离山的目标
+                    // 只有确实移出游戏的角色才满足条件
+                    if (!event.targets || !event.targets.length) {
+                        return false;
+                    }
+
+                    return event.targets.some(function(target) {
+                        return target && target.isOut();
+                    });
+                },
+
+                content: function() {
+                    "step 0"
+
+                    event.list = [];
+                    let current = player.next;
+
+                    while (current != player) {
+                        event.list.push(current);
+                        current = current.next;
+                    }
+
+                    event.index = 0;
 
                     "step 1"
-                    if(event.index>=event.list.length){
+
+                    if (event.index >= event.list.length) {
                         event.finish();
                         return;
                     }
-                    event.current=event.list[event.index];
-                    if(!event.current.countCards("he")){
+
+                    event.current = event.list[event.index];
+
+                    if (!event.current.countCards("he")) {
                         event.goto(3);
                     }
-                    else{
+                    else {
                         event.current.chooseCard(
                             "he",
                             true,
@@ -1535,7 +1565,8 @@
                     }
 
                     "step 2"
-                    if(result.bool){
+
+                    if (result.bool) {
                         event.current.next.gain(
                             result.cards,
                             event.current,
@@ -1544,10 +1575,12 @@
                     }
 
                     "step 3"
+
                     event.index++;
                     event.goto(1);
                 },
-                sourceSkill:"yun_yiti",
+
+                sourceSkill: "yun_yiti",
             },
 
             //技能传承
@@ -1721,18 +1754,16 @@
         trigger:{
             player:"damageEnd",
         },
-        direct:true,
         filter:function(event,player){
-            if(!event.source || !event.source.isIn()){
+            // 必须有明确的伤害来源，且不能是自己
+            if(!event.source||event.source==player){
                 return false;
             }
-            if(!player.countCards("h")){
-                return false;
-            }
-            if(!event.source.countCards("h")){
-                return false;
-            }
-            return true;
+
+            // 伤害来源必须仍然在场，双方都必须有手牌才能拼点
+            return event.source.isIn()&&
+                player.countCards("h")>0&&
+                event.source.countCards("h")>0;
         },
 
         content:function(){
@@ -1833,55 +1864,105 @@
             var next=player.chooseToCompare(event.targets);
             next.callback=lib.skill.yun_yuetan.callback;
         },
+        
         callback:function(){
-            // 平局
-            if(!event.winner){
-                return;
-            }
+            // 记录本次拼点的赢家和输家
             var winner=event.winner;
             var loser;
-            if(winner==player){
-                loser=target;
+
+            // 判断是否平局
+            // 平局时 event.winner 不存在，不需要计算输家
+            if(!winner){
+                event.tie=true;
             }
             else{
-                loser=player;
+                event.tie=false;
+
+                // 根据赢家判断输家
+                if(winner==player){
+                    loser=target;
+                }
+                else{
+                    loser=player;
+                }
             }
 
             "step 0"
-            // 输家选择给牌还是受伤
-            if(loser.countCards("he")){
-                loser.chooseCard(
-                    "he",
-                    "将一张牌交给"+
-                    get.translation(winner)+
-                    "，否则受到其造成的1点伤害"
-                )
-                .set("ai",function(card){
-                    // 默认倾向交低价值牌
-                    return 6-get.value(card);
-                });
+            // ==============================
+            // 第一步：处理平局和正常拼点
+            // ==============================
+
+            if(event.tie){
+                // 平局：张晶受到1点无来源伤害
+                // 不传递伤害来源参数
+                if(player&&player.isIn()){
+                    player.damage();
+                }
             }
             else{
-                event.damage=true;
+                // 正常拼点：先检查赢家和输家是否仍然在场
+                if(!winner||!winner.isIn()||!loser||!loser.isIn()){
+                    event.finish();
+                }
+                else if(loser.countCards("he")){
+                    // 输家有牌：选择一张牌交给赢家
+                    loser.chooseCard(
+                        "he",
+                        "将一张牌交给"+
+                        get.translation(winner)+
+                        "，否则受到其造成的1点伤害"
+                    ).set("ai",function(card){
+                        // 优先交出价值较低的牌
+                        return 6-get.value(card);
+                    });
+                }
+                else{
+                    // 输家没有牌：直接标记为受到伤害
+                    event.damage=true;
+
+                    // 跳过下一步，避免访问不存在的 result.bool
+                    event.goto(2);
+                }
             }
 
             "step 1"
-            if(result.bool){
-                winner.gain(
-                    result.cards,
-                    loser,
-                    "giveAuto"
-                );
+            // ==============================
+            // 第二步：处理选择结果或平局的另一方
+            // ==============================
+
+            if(event.tie){
+                // 平局：对方也受到1点无来源伤害
+                if(target&&target.isIn()){
+                    target.damage();
+                }
             }
             else{
-                event.damage=true;
+                // 正常拼点：检查是否成功选择了牌
+                if(result&&result.bool&&result.cards&&result.cards.length){
+                    // 将输家选择的牌交给赢家
+                    winner.gain(result.cards,loser,"giveAuto");
+                }
+                else{
+                    // 没有交牌，标记为受到伤害
+                    event.damage=true;
+                }
             }
 
             "step 2"
-            if(event.damage){
-                loser.damage(winner);
+            // ==============================
+            // 第三步：处理正常拼点中的伤害
+            // ==============================
+
+            // 平局伤害已经在前两步分别处理，这里不再重复执行
+            if(!event.tie&&event.damage){
+                // 再次检查双方是否仍然在场
+                if(winner&&winner.isIn()&&loser&&loser.isIn()){
+                    // 输家受到赢家造成的1点伤害
+                    loser.damage(winner);
+                }
             }
         },
+
 
         subSkill:{
             cd:{
@@ -2204,6 +2285,6 @@
 
 
 
-    console.log("【郧阳更新】第二组技能文件加载成功");
+    console.log("【郧阳扩展】第二组技能文件加载成功");
 
 })();

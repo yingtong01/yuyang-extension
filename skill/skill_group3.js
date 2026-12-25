@@ -282,12 +282,7 @@
             var lostEquip=false;
             // 检查本次失去的牌
             for(var i=0;i<event.cards.length;i++){
-                console.log(
-                    "牌:",
-                    event.cards[i],
-                    "原区域:",
-                    event.cards[i].original
-                );
+                
                 // original=="e"表示原本在装备区
                 if(event.cards[i].original=="e"){
                     lostEquip=true;
@@ -311,7 +306,6 @@
             return true;
         },
         content:function(){
-            console.log("【飞凫】进入content");
             // X为当前未装备且未废除的装备栏数量
             var num=
                 5
@@ -362,10 +356,7 @@
 
             "step 1"
             if(result.control){
-                console.log(
-                    "【听委】废除装备栏:",
-                    result.control
-                );
+                
             }
 
             "step 2"
@@ -374,125 +365,262 @@
                 trigger.cards.filterInD(),
                 "gain2"
             );
-            console.log(
-                "【听委】获得牌:",
-                trigger.cards.filterInD()
-            );
+            
         },
     };
 
-    //陈红忠技能组
+    //陈红忠技能组        
+    lib.translate.yun_shengxiang = '盛享';
+    lib.translate.yun_shengxiang_info = '出牌阶段限一次，你可以亮出牌堆顶X/2（向下取整）张牌，然后从你开始，每名角色依次从中获得一张牌，然后置入一张手牌，直至所有角色执行完毕，剩余的牌置入弃牌堆。（X为当前存活角色数量）';
 
-    lib.translate.yun_shengxiang='盛享';
-    lib.translate.yun_shengxiang_info='出牌阶段限一次，你可以亮出牌堆顶X/2（向下取整）张牌，然后从你开始，每名角色依次从中获得一张牌，然后置入一张手牌，直至所有角色执行完毕，剩余的牌置入弃牌堆。（X为当前存活角色数量）。';
+    lib.skill.yun_shengxiang = {
+        audio: true,
+        enable: "phaseUse",
+        usable: 1,
+        async content(event, trigger, player) {
+            // 创建本次展示区域的唯一编号
+            const displayId = "yun_shengxiang_" + lib.status.videoId++;
 
-    lib.skill.yun_shengxiang={
-        audio:true,
-        enable:"phaseUse",
-        // 出牌阶段限一次
-        usable:1,
-        content:function(){
-            "step 0"
-            // X为当前存活角色数量
-            // 展示X/2张牌，向下取整
-            event.num=
-                Math.floor(game.countPlayer()/2);
-            if(event.num<=0){
-                event.finish();
-                return;
-            }
-            // 获得牌堆顶牌
-            event.cards=get.cards(event.num);
-            // 放入中央展示区域（类似五谷丰登）
-            game.cardsGotoOrdering(event.cards);
-            game.log(
-                player,
-                "展示了",
-                event.cards
-            );
+            // 在所有客户端创建或刷新展示区域
+            const updateDisplay = function (cards) {
+                // 只传递卡牌的基本信息，避免直接传递牌对象造成同步问题
+                const cardData = cards.map(card => ({
+                    name: card.name,
+                    suit: get.suit(card),
+                    number: get.number(card),
+                    nature: card.nature || null,
+                }));
 
-            "step 1"
-            // 从自己开始排列角色顺序
-            event.targets=
-                game.filterPlayer(function(current){
-                    return current.isIn();
-                });
-            event.targets.sortBySeat(player);
-            event.index=0;
+                game.broadcastAll(function (id, data) {
+                    if (!_status.yunShengxiangDisplays) {
+                        _status.yunShengxiangDisplays = {};
+                    }
 
-            "step 2"
-            // 所有人执行完毕
-            if(event.index>=event.targets.length){
-                if(event.cards.length){
-                    game.cardsDiscard(event.cards);
+                    let display = _status.yunShengxiangDisplays[id];
+
+                    // 第一次更新时创建展示区域
+                    if (!display) {
+                        const root = document.createElement("div");
+                        root.style.cssText = `
+                            position: fixed;
+                            left: 50%;
+                            top: 40%;
+                            transform: translate(-50%, -50%);
+                            z-index: 1000;
+                            display: flex;
+                            flex-direction: column;
+                            align-items: center;
+                            padding: 12px 24px;
+                            border-radius: 12px;
+                            background: rgba(0,0,0,0.75);
+                            border: 1px solid rgba(255,255,255,0.3);
+                            box-shadow: 0 4px 18px rgba(0,0,0,0.4);
+                            pointer-events: none;
+                            width: max-content;
+                            max-width: 95vw;
+                            box-sizing: border-box;
+                        `;
+
+                        const title = document.createElement("div");
+                        title.innerHTML = "【盛享】展示区";
+                        title.style.cssText = `
+                            position: relative;
+                            z-index: 10;
+                            flex-shrink: 0;
+                            display: block;
+                            width: 100%;
+                            box-sizing: border-box;
+                            color: white;
+                            font-size: 17px;
+                            font-weight: bold;
+                            margin-top: -3px;
+                            margin-bottom: 10px;
+                            line-height: 24px;
+                            text-align: center;
+                            white-space: nowrap;
+                        `;
+
+                        const list = document.createElement("div");
+                        list.style.cssText = `
+                            position: relative;
+                            z-index: 1;
+                            display: flex;
+                            flex-direction: row;
+                            flex-wrap: nowrap;
+                            justify-content: center;
+                            align-items: center;
+                            gap: 8px;
+                            max-width: 90vw;
+                            overflow-x: auto;
+                            overflow-y: hidden;
+                            white-space: nowrap;
+                            padding-top: 2px;
+                        `;
+
+                        root.appendChild(title);
+                        root.appendChild(list);
+                        ui.window.appendChild(root);
+
+                        display = {
+                            root: root,
+                            list: list,
+                            cards: [],
+                        };
+
+                        _status.yunShengxiangDisplays[id] = display;
+                    }
+
+                    // 清理上一次创建的展示副本
+                    if (display.cards.length) {
+                        game.deleteFakeCards(display.cards);
+                    }
+
+                    display.cards = [];
+                    display.list.innerHTML = "";
+
+                    // 根据当前真实牌池重新创建全部展示牌
+                    for (const info of data) {
+                        const fake = game.createFakeCards({
+                            name: info.name,
+                            suit: info.suit,
+                            number: info.number,
+                            nature: info.nature,
+                        })[0];
+
+                        if (!fake) continue;
+
+                        fake.style.cssText += `
+                            position: relative;
+                            left: auto;
+                            top: auto;
+                            width: 90px;
+                            height: 126px;
+                            min-width: 90px;
+                            max-width: 90px;
+                            min-height: 126px;
+                            max-height: 126px;
+                            margin: 0;
+                            flex: 0 0 90px;
+                        `;
+
+                        display.list.appendChild(fake);
+                        display.cards.push(fake);
+                    }
+                }, displayId, cardData);
+            };
+
+            // 关闭展示区域
+            const closeDisplay = function () {
+                game.broadcastAll(function (id) {
+                    const display = _status.yunShengxiangDisplays?.[id];
+                    if (!display) return;
+
+                    // 清理所有展示副本
+                    if (display.cards.length) {
+                        game.deleteFakeCards(display.cards);
+                    }
+
+                    // 删除展示区域
+                    display.root.remove();
+                    delete _status.yunShengxiangDisplays[id];
+                }, displayId);
+            };
+
+            try {
+                // 计算当前存活角色数量的一半，向下取整
+                event.num = Math.floor(game.countPlayer() / 2);
+                if (event.num <= 0) return;
+
+                // 亮出牌堆顶的牌
+                event.cards = get.cards(event.num);
+                await game.cardsGotoOrdering(event.cards);
+
+                game.log(player, "发动了【盛享】，展示", event.cards);
+
+                // 创建初始展示区
+                updateDisplay(event.cards);
+                await game.delay(0.5);
+
+                // 获取从发动者开始的角色顺序
+                event.targets = game.filterPlayer(current => current.isIn());
+                event.targets.sortBySeat(player);
+                event.index = 0;
+
+                // 依次处理每名角色
+                while (event.index < event.targets.length) {
+                    const target = event.targets[event.index];
+
+                    // 展示区没有牌时，直接处理下一名角色
+                    if (!event.cards.length) {
+                        event.index++;
+                        continue;
+                    }
+
+                    // 当前角色选择获得一张展示牌
+                    const result = await target.chooseButton(
+                        ["【盛享】获得一张展示牌", event.cards],
+                        true
+                    ).forResult();
+
+                    if (!result.bool || !result.links || !result.links.length) {
+                        event.index++;
+                        continue;
+                    }
+
+                    const card = result.links[0];
+
+                    // 从真实展示牌池中移除该牌
+                    event.cards.remove(card);
+
+                    // 当前角色获得牌
+                    await target.gain(card, "gain2");
+
+                    // 获得牌后立即同步刷新所有客户端
+                    updateDisplay(event.cards);
+
+                    // 当前角色有手牌时，选择一张置入展示区
+                    if (target.countCards("h")) {
+                        const putResult = await target.chooseCard(
+                            "h",
+                            true,
+                            "【盛享】将一张手牌置入展示区"
+                        ).forResult();
+
+                        if (putResult.bool && putResult.cards && putResult.cards.length) {
+                            const put = putResult.cards[0];
+
+                            // 将手牌移入中央处理区域
+                            await target.lose(put, ui.ordering);
+
+                            // 加入真实展示牌池
+                            event.cards.push(put);
+
+                            game.log(target, "将", put, "置入【盛享】展示区");
+
+                            // 置入牌后立即同步刷新所有客户端
+                            updateDisplay(event.cards);
+                        }
+                    }
+
+                    // 处理下一名角色
+                    event.index++;
                 }
-                event.finish();
-                return;
-            }
-            event.target=
-                event.targets[event.index];
-            // 展示区没牌
-            if(!event.cards.length){
-                event.index++;
-                event.goto(2);
-                return;
-            }
-            // 当前角色选择获得一张展示牌
-            event.target.chooseButton(
-                [
-                    "【盛享】获得一张展示牌",
-                    event.cards
-                ],
-                true
-            );
 
-            "step 3"
-            var card=result.links[0];
-            // 从展示列表删除
-            event.cards.remove(card);
-            // 从展示牌列表删除
-            event.cards.remove(card);
-            // 获得这张牌
-            event.target.gain(
-                card,
-                "gain2"
-            );
-
-            "step 4"
-            // 有手牌才能放入展示区
-            if(event.target.countCards("h")){
-                event.target.chooseCard(
-                    "h",
-                    true,
-                    "将一张手牌置入展示区"
-                );
+                // 所有角色执行完毕，剩余真实牌进入弃牌堆
+                if (event.cards.length) {
+                    await game.cardsDiscard(event.cards);
+                    event.cards.length = 0;
+                }
+            } finally {
+                // 无论正常结束还是中途出现异常，都清理展示区域
+                closeDisplay();
             }
-            else{
-                event.index++;
-                event.goto(2);
-            }
-
-            "step 5"
-            if(result.bool){
-                var put=result.cards[0];
-                // 从手牌移出
-                event.target.lose(
-                    put,
-                    ui.ordering
-                );
-                // 加入展示区数组
-                event.cards.push(put);
-                game.log(
-                    event.target,
-                    "将",
-                    put,
-                    "置入展示区"
-                );
-            }
-            event.index++;
-            event.goto(2);
         },
     };
+
+
+
+
 
     lib.translate.yun_kuanshu='宽恕';
     lib.translate.yun_kuanshu_info='当你成为一张牌的目标时，你可以失去一点体力，然后此牌对你无效';
@@ -527,6 +655,27 @@
             "step 1"
             if(result.bool){
                 player.logSkill("yun_kuanshu");
+
+                // 全局显示宽恕效果
+                game.broadcastAll(function(target,source){
+                    // 显示发动者与目标之间的连线
+                    if(source && source!=target){
+                        source.line(target,"gold");
+                    }
+
+                    // 添加金色高亮描边
+                    var oldOutline=target.style.outline;
+                    var oldOffset=target.style.outlineOffset;
+
+                    target.style.outline="3px solid #e6b84a";
+                    target.style.outlineOffset="2px";
+
+                    // 2秒后恢复原样
+                    setTimeout(function(){
+                        target.style.outline=oldOutline;
+                        target.style.outlineOffset=oldOffset;
+                    },2000);
+                },player,player);
                 // 失去1点体力
                 player.loseHp();
                 // 此牌结算时跳过自己
@@ -583,10 +732,44 @@
             var target=result.targets[0];
             // 失去体力 → 废除装备栏
             if(trigger.name=="loseHp"){
+                // 全局显示废除装备栏效果
+                game.broadcastAll(function(source,target){
+                    source.line(target,"fire");
+
+                    var oldOutline=target.style.outline;
+                    var oldOffset=target.style.outlineOffset;
+
+                    target.style.outline="3px solid #e67e22";
+                    target.style.outlineOffset="2px";
+
+                    setTimeout(function(){
+                        target.style.outline=oldOutline;
+                        target.style.outlineOffset=oldOffset;
+                    },2000);
+                },player,target);
+
                 target.chooseToDisable(true);
             }
             // 回复体力 → 恢复装备栏
             else{
+
+                // 全局显示恢复装备栏效果
+                game.broadcastAll(function(source,target){
+                    source.line(target,"water");
+                    target.popup("故技·恢复");
+
+                    var oldOutline=target.style.outline;
+                    var oldOffset=target.style.outlineOffset;
+
+                    target.style.outline="3px solid #3498db";
+                    target.style.outlineOffset="2px";
+
+                    setTimeout(function(){
+                        target.style.outline=oldOutline;
+                        target.style.outlineOffset=oldOffset;
+                    },2000);
+                },player,target);
+
                 target.chooseToEnable(true);
             }
         },
@@ -774,142 +957,303 @@
         },
     };
 
-    lib.translate.yun_yueji='悦己';
-    lib.translate.yun_yueji_info='当你于摸牌阶段外获得牌后，你可以将任意张牌交给任意角色，这些角色在本回合内使用这些牌后，选择一项执行：1.更改自己的性别并进入连环状态；2.受到一点火焰伤害';
+    lib.translate.yun_yueji = '悦己';
+    lib.translate.yun_yueji_info = '当你于摸牌阶段外获得牌后，你可以将任意张牌交给任意其他角色，这些角色在本回合内使用这些牌后，选择一项执行：1.更改自己的性别并进入连环状态；2.受到一点火焰伤害';
 
-    lib.skill.yun_yueji={
-        audio:true,
-        group:"yun_yueji_effect",
-        trigger:{
-            player:"gainAfter",
-            global:"loseAsyncAfter",
+    // ============================================================
+    // 辅助函数：获取一次用牌事件中，所有带有【悦己】标记的实体牌
+    // ============================================================
+    function getYuejiMarkedCards(event, player) {
+        var cards = [];
+        // event.cards 通常记录本次使用的实体牌
+        if (event.cards && Array.isArray(event.cards)) {
+            cards.addArray(event.cards);
+        }
+        // 兼容直接使用实体牌的情况
+        if (event.card) {
+            cards.add(event.card);
+            // 兼容虚拟牌通过 cards 属性记录实体牌的情况
+            if (event.card.cards && Array.isArray(event.card.cards)) {
+                cards.addArray(event.card.cards);
+            }
+        }
+        // 只保留真正带有【悦己】标记的牌
+        cards = cards.filter(function(card) {
+            return card &&
+                card.storage &&
+                card.storage.yun_yueji === true;
+        });
+        // 去除重复牌，避免同一张实体牌被重复计算
+        cards = cards.unique();
+        return cards;
+    }
+    // ============================================================
+    // 【悦己】主技能
+    // ============================================================
+    lib.skill.yun_yueji = {
+        audio: true,
+        group: ["yun_yueji_effect", "yun_yueji_clear"],
+        trigger: {
+            player: "gainAfter",
+            global: "loseAsyncAfter",
         },
-        direct:true,
-        filter:function(event,player){
+        direct: true,
+        // 失去技能时，清除自己记录的所有【悦己】标记
+        onremove: function(player) {
+            var cards = player.storage.yun_yueji_cards || [];
+            cards.forEach(function(card) {
+                if (card && card.storage) {
+                    delete card.storage.yun_yueji;
+                }
+            });
+            delete player.storage.yun_yueji_cards;
+        },
+        filter: function(event, player) {
             // 摸牌阶段获得牌不触发
-            var evt=event.getParent("phaseDraw");
-            if(evt && evt.player==player){
+            var evt = event.getParent("phaseDraw");
+            if (evt && evt.player == player) {
                 return false;
             }
-            // 检测自己是否获得牌
-            if(!event.getg(player).length){
+            // 本次事件没有使自己获得牌，则不触发
+            if (!event.getg(player).length) {
                 return false;
             }
             return true;
         },
-        content:function(){
+        content: function() {
             "step 0"
-            // 获取本次获得的牌
-            event.cards=trigger.getg(player);
+            // 获取本次实际获得的牌，仅用于控制台记录
+            event.gainCards = trigger.getg(player);
+            // 选择任意张牌交给一名其他角色
             player.chooseCardTarget({
-                prompt:"【悦己】：选择任意张牌交给一名角色",
-                position:"he",
-                selectCard:[1,Infinity],
-                filterCard:function(card){
+                prompt: "【悦己】：选择任意张牌交给一名角色",
+                position: "he",
+                selectCard: [1, Infinity],
+                filterCard: function(card) {
                     return true;
                 },
-                filterTarget:function(card,player,target){
-                    return target!=player;
+                filterTarget: function(card, player, target) {
+                    return target != player;
                 },
-                ai1:function(card){
-                    return 6-get.value(card);
+                ai1: function(card) {
+                    return 6 - get.value(card);
                 },
-                ai2:function(target){
-                    return get.attitude(player,target);
+                ai2: function(target) {
+                    return get.attitude(player, target);
                 },
             });
 
             "step 1"
-            if(!result.bool){
+            // 没有选择牌，则本次技能结束
+            if (!result.bool || !result.cards || !result.cards.length) {
+                event.finish();
                 return;
             }
-            event.cards=result.cards;
-            event.target=result.targets[0];
-            // 给牌
-            player.give(
-                event.cards,
-                event.target
-            );
+            // 记录实际选择的牌和接收角色
+            event.cards = result.cards.slice();
+            event.target = result.targets[0];
+            // 将选择的牌交给目标角色
+            player.give(event.cards, event.target);
 
             "step 2"
-            // 标记这些牌
-            event.cards.forEach(function(card){
-                card.storage.yun_yueji=true;
+            // 初始化标记牌记录，避免多次发动时覆盖之前的记录
+            if (!player.storage.yun_yueji_cards) {
+                player.storage.yun_yueji_cards = [];
+            }
+            // 只有实际分发出去的牌才会获得【悦己】标记
+            event.cards.forEach(function(card) {
+                if (!card.storage) {
+                    card.storage = {};
+                }
+                card.storage.yun_yueji = true;
+                // 保存实体牌对象，供回合结束时统一清理
+                if (!player.storage.yun_yueji_cards.includes(card)) {
+                    player.storage.yun_yueji_cards.push(card);
+                }
             });
-            console.log(
-                "【悦己】标记牌：",
-                event.cards
-            );
         },
-        subSkill:{
-            effect:{
-                trigger:{
-                    global:"useCard",
+
+        // ========================================================
+        // 子技能
+        // ========================================================
+        subSkill: {
+            // ----------------------------------------------------
+            // 使用带有【悦己】标记的牌时触发
+            // ----------------------------------------------------
+            effect: {
+                trigger: {
+                    global: "useCard",
                 },
-                direct:true,
-                filter:function(event,player){
-                    return event.card &&
-                        event.card.storage &&
-                        event.card.storage.yun_yueji;
+
+                direct: true,
+
+                filter: function(event, player) {
+                    var cards = [];
+
+                    // 获取本次使用的实体牌
+                    if (event.cards && Array.isArray(event.cards)) {
+                        cards.addArray(event.cards);
+                    }
+
+                    // 兼容直接使用实体牌的情况
+                    if (event.card) {
+                        cards.add(event.card);
+
+                        // 兼容虚拟牌包含实体牌的情况
+                        if (event.card.cards && Array.isArray(event.card.cards)) {
+                            cards.addArray(event.card.cards);
+                        }
+                    }
+
+                    // 检查是否存在带有【悦己】标记的牌
+                    for (var i = 0; i < cards.length; i++) {
+                        var card = cards[i];
+
+                        if (card &&
+                            card.storage &&
+                            card.storage.yun_yueji === true) {
+                            return true;
+                        }
+                    }
+
+                    return false;
                 },
-                content:function(){
+
+                content: function() {
                     "step 0"
-                    trigger.player.chooseControl(
+
+                    // 记录使用者
+                    event.yuejiUser = trigger.player;
+
+                    // 获取本次使用中带有【悦己】标记的实体牌
+                    event.yuejiCards = [];
+                    var cards = [];
+
+                    if (trigger.cards && Array.isArray(trigger.cards)) {
+                        cards.addArray(trigger.cards);
+                    }
+
+                    if (trigger.card) {
+                        cards.add(trigger.card);
+
+                        if (trigger.card.cards && Array.isArray(trigger.card.cards)) {
+                            cards.addArray(trigger.card.cards);
+                        }
+                    }
+
+                    // 筛选带有【悦己】标记的牌
+                    for (var i = 0; i < cards.length; i++) {
+                        var card = cards[i];
+
+                        if (card &&
+                            card.storage &&
+                            card.storage.yun_yueji === true &&
+                            !event.yuejiCards.includes(card)) {
+                            event.yuejiCards.push(card);
+                        }
+                    }
+
+                    // 向全体玩家显示【悦己】发动提示
+                    game.log(
+                        event.yuejiUser,
+                        "触发了",
+                        "#g【悦己】"
+                    );
+
+                    // 让使用者选择效果
+                    event.yuejiUser.chooseControl(
                         "改变性别并进入连环",
                         "受到1点火焰伤害"
-                    )
-                    .set(
+                    ).set(
                         "prompt",
                         "【悦己】：请选择一项"
                     );
 
                     "step 1"
-                    if(result.control=="改变性别并进入连环"){
+
+                    // 使用者已经离场则不执行效果
+                    if (!event.yuejiUser || !event.yuejiUser.isIn()) {
+                        event.finish();
+                        return;
+                    }
+
+                    if (result.control == "改变性别并进入连环") {
+                        // 根据当前性别进行切换
                         var sex;
-                        if(trigger.player.sex=="male"){
-                            sex="female";
+
+                        if (event.yuejiUser.sex == "male") {
+                            sex = "female";
                         }
-                        else{
-                            sex="male";
+                        else {
+                            sex = "male";
                         }
+
                         // 同步修改性别
-                        game.broadcastAll(function(player,sex){
-                            player.sex=sex;
-                        },trigger.player,sex);
+                        game.broadcastAll(function(target, sex) {
+                            target.sex = sex;
+                        }, event.yuejiUser, sex);
+
+                        // 游戏日志说明
                         game.log(
-                            trigger.player,
-                            "将性别变更为",
-                            "#g"+get.translation(sex)+"性"
+                            event.yuejiUser,
+                            "选择了",
+                            "#g改变性别并进入连环"
                         );
-                        // 进入连环
-                        trigger.player.link(true);
+
+                        // 画面内显示执行效果
+                        event.yuejiUser.popup("改变性别并进入连环");
+
+                        // 进入连环状态
+                        event.yuejiUser.link(true);
                     }
-                    else{
-                        // 火焰伤害
-                        trigger.player.damage("fire");
+                    else if (result.control == "受到1点火焰伤害") {
+                        // 游戏日志说明
+                        game.log(
+                            event.yuejiUser,
+                            "选择了",
+                            "#g受到1点火焰伤害"
+                        );
+
+                        // 画面内显示执行效果
+                        event.yuejiUser.popup("受到1点火焰伤害");
+
+                        // 受到一点火焰伤害
+                        event.yuejiUser.damage("fire");
                     }
-                    // 使用后删除标记
-                    delete trigger.card.storage.yun_yueji;
+
+                    // 注意：不删除标记，继续保留到当前回合结束
                 },
             },
-
-            clear:{
-                trigger:{
-                    global:"phaseAfter",
+            // ----------------------------------------------------
+            // 当前回合结束时，清除所有【悦己】标记
+            // ----------------------------------------------------
+            clear: {
+                trigger: {
+                    global: "phaseAfter",
                 },
-                forced:true,
-                popup:false,
-                silent:true,
-                content:function(){
-                    // 清理场上所有【悦己】标记牌
-                    game.filterPlayer(function(current){
-                        current.getCards("hej").forEach(function(card){
-                            if(card.storage &&
-                            card.storage.yun_yueji){
-                                delete card.storage.yun_yueji;
-                            }
-                        });
+
+                forced: true,
+                popup: false,
+                silent: true,
+                forceDie: true,
+
+                // 只在存在待清理标记牌时执行
+                filter: function(event, player) {
+                    return player.storage.yun_yueji_cards &&
+                        player.storage.yun_yueji_cards.length > 0;
+                },
+
+                content: function() {
+                    // 获取此前记录的所有标记牌
+                    var cards = player.storage.yun_yueji_cards || [];
+                    // 逐张清除标记
+                    cards.forEach(function(card) {
+                        if (card && card.storage) {
+                            delete card.storage.yun_yueji;
+                        }
                     });
+                    // 清空记录
+                    delete player.storage.yun_yueji_cards;
                 },
             },
         },
@@ -1098,94 +1442,373 @@
     lib.translate.yun_suanfu='算赋';
     lib.translate.yun_suanfu_info='当你受到1点伤害后，你可以进行一次判定。若此次判定牌与上一张判定牌的点数保持单调关系，你可以继续判定，直到点数不再保持单调关系。然后你获得此次判定的所有牌';
 
-    lib.skill.yun_suanfu={
-        trigger:{
-            player:"damageEnd",
+    
+    lib.skill.yun_suanfu = {
+        trigger: {
+            player: "damageEnd",
         },
-        direct:true,
-        async content(event,trigger,player){
-            for(let i=0;i<trigger.num;i++){
-                const useSkill=await player.chooseControl("发动","不发动")
-                    .set("prompt","是否发动【算赋】？")
-                    .set("ai",function(){
+        direct: true,
+
+        async content(event, trigger, player) {
+
+            // 每次发动创建一个独立的展示区域编号
+            const displayId = "yun_suanfu_" + lib.status.videoId++;
+
+            // 更新所有玩家客户端的判定展示区域
+            const updateDisplay = function (card, index, oldCard) {
+                game.broadcastAll(function (id, card, index, oldCard) {
+
+                    // 初始化展示区域管理对象
+                    if (!_status.yunSuanfuDisplays) {
+                        _status.yunSuanfuDisplays = {};
+                    }
+
+                    let display = _status.yunSuanfuDisplays[id];
+
+                    // 第一次展示时创建整个展示区域
+                    if (!display) {
+                        const root = document.createElement("div");
+
+                        root.style.cssText = `
+                            position: fixed;
+                            left: 50%;
+                            bottom: 50%;
+                            transform: translateX(-50%);
+                            z-index: 1000;
+                            display: flex;
+                            flex-direction: column;
+                            align-items: center;
+                            padding: 10px 16px;
+                            border-radius: 12px;
+                            background: rgba(0,0,0,0.68);
+                            border: 1px solid rgba(255,255,255,0.25);
+                            box-shadow: 0 4px 18px rgba(0,0,0,0.35);
+                            pointer-events: none;
+                            max-width: 90vw;
+                        `;
+
+                        // 展示区域标题
+                        const title = document.createElement("div");
+                        title.innerHTML = "【算赋】连续判定";
+                        title.style.cssText = `
+                            color: #ffffff;
+                            font-size: 16px;
+                            font-weight: bold;
+                            margin-bottom: 8px;
+                            text-shadow: 0 1px 3px #000;
+
+                            width: 180px;
+                            min-width: 180px;
+                            height: 30px;
+                            min-height: 30px;
+                            line-height: 30px;
+                            text-align: center;
+                            white-space: nowrap;
+                        `;
+
+                        // 横向排列卡牌的容器
+                        const list = document.createElement("div");
+                        list.style.cssText = `
+                            display: flex;
+                            flex-direction: row;
+                            align-items: center;
+                            justify-content: center;
+                            gap: 10px;
+                            max-width: 85vw;
+                            overflow-x: auto;
+                        `;
+
+                        root.appendChild(title);
+                        root.appendChild(list);
+                        ui.window.appendChild(root);
+
+                        display = {
+                            root: root,
+                            list: list,
+                            slots: [],
+                            cards: [],
+                        };
+
+                        _status.yunSuanfuDisplays[id] = display;
+                    }
+
+                    // 获取当前判定位置
+                    let slot = display.slots[index];
+
+                    if (!slot) {
+                        slot = document.createElement("div");
+
+                        slot.style.cssText = `
+                            position: relative;
+                            width: 90px;
+                            height: 126px;
+                            flex: 0 0 90px;
+                            display: flex;
+                            align-items: center;
+                            justify-content: center;
+                        `;
+
+                        display.slots[index] = slot;
+                        display.list.appendChild(slot);
+                    }
+
+                    // 设置展示牌的尺寸和样式
+                    const prepareFakeCard = function (fake) {
+                        fake.classList.add("yun-suanfu-fake-card");
+
+                        fake.style.cssText += `
+                            position: relative;
+                            left: auto;
+                            top: auto;
+                            width: 90px;
+                            height: 126px;
+                            min-width: 90px;
+                            max-width: 90px;
+                            min-height: 126px;
+                            max-height: 126px;
+                            box-sizing: border-box;
+                            margin: 0;
+                            flex: 0 0 90px;
+                        `;
+                    };
+
+                    // 创建最终判定牌的展示副本
+                    const addFinalCard = function () {
+                        const fake = game.createFakeCards(card)[0];
+
+                        prepareFakeCard(fake);
+                        slot.appendChild(fake);
+                        display.cards.push(fake);
+
+                        // 新牌翻转进入展示位置
+                        if (typeof fake.animate == "function") {
+                            fake.animate(
+                                [
+                                    {
+                                        opacity: 0,
+                                        transform: "translateY(-18px) rotateY(90deg) scale(0.85)",
+                                    },
+                                    {
+                                        opacity: 1,
+                                        transform: "translateY(0) rotateY(0deg) scale(1)",
+                                    },
+                                ],
+                                {
+                                    duration: 420,
+                                    easing: "ease-out",
+                                }
+                            );
+                        }
+                    };
+
+                    // 如果存在原判定牌，先展示原牌，再动画替换
+                    if (oldCard) {
+                        const oldFake = game.createFakeCards(oldCard)[0];
+
+                        prepareFakeCard(oldFake);
+                        slot.appendChild(oldFake);
+                        display.cards.push(oldFake);
+
+                        // 原牌短暂停留后淡出
+                        if (typeof oldFake.animate == "function") {
+                            const animation = oldFake.animate(
+                                [
+                                    {
+                                        opacity: 1,
+                                        transform: "rotateY(0deg) scale(1)",
+                                    },
+                                    {
+                                        opacity: 0,
+                                        transform: "rotateY(-90deg) scale(0.85)",
+                                    },
+                                ],
+                                {
+                                    duration: 220,
+                                    delay: 180,
+                                    easing: "ease-in",
+                                    fill: "forwards",
+                                }
+                            );
+
+                            animation.onfinish = function () {
+                                game.deleteFakeCards(oldFake);
+                                display.cards.remove(oldFake);
+
+                                // 原牌离场后，最终判定牌进入同一位置
+                                addFinalCard();
+                            };
+                        }
+                        else {
+                            // 兼容不支持动画的情况
+                            game.deleteFakeCards(oldFake);
+                            display.cards.remove(oldFake);
+                            addFinalCard();
+                        }
+                    }
+                    else {
+                        // 普通判定：直接增加一张新牌
+                        addFinalCard();
+                    }
+
+                }, displayId, card, index, oldCard || null);
+            };
+
+            // 关闭展示区域并清理展示用的假牌
+            const closeDisplay = function () {
+                game.broadcastAll(function (id) {
+                    const display = _status.yunSuanfuDisplays?.[id];
+
+                    if (!display) return;
+
+                    // 删除所有展示用的假牌
+                    game.deleteFakeCards(display.cards);
+
+                    // 收起展示区域
+                    if (typeof display.root.animate == "function") {
+                        const animation = display.root.animate(
+                            [
+                                {
+                                    opacity: 1,
+                                    transform: "translate(-50%, 0)",
+                                },
+                                {
+                                    opacity: 0,
+                                    transform: "translate(-50%, 15px)",
+                                },
+                            ],
+                            {
+                                duration: 300,
+                                easing: "ease-in",
+                                fill: "forwards",
+                            }
+                        );
+
+                        animation.onfinish = function () {
+                            display.root.remove();
+                        };
+                    }
+                    else {
+                        display.root.remove();
+                    }
+
+                    delete _status.yunSuanfuDisplays[id];
+
+                }, displayId);
+            };
+
+            for (let i = 0; i < trigger.num; i++) {
+
+                const useSkill = await player.chooseControl("发动", "不发动")
+                    .set("prompt", "是否发动【算赋】？")
+                    .set("ai", function () {
                         return "发动";
                     })
                     .forResult();
 
-                if(useSkill.control!="发动") continue;
+                if (useSkill.control != "发动") continue;
 
-                event.cards=[];
-                event.direction=0;
+                // 本轮符合收集规则的牌
+                event.cards = [];
 
-                while(true){
-                    const judgeEvent=player.judge(function(card){
+                // 本轮所有判定结果
+                event.judgeCards = [];
+
+                event.direction = 0;
+
+                while (true) {
+
+                    const judgeEvent = player.judge(function (card) {
                         return 1;
                     });
 
-                    judgeEvent.set("callback",async function(event){
-                        if(event.card){
-                            event.getParent().orderingCards.remove(event.card);
-                        }
-                    });
+                    // 等待本次判定及所有改判效果完成
+                    const result = await judgeEvent.forResult();
 
-                    const result=await judgeEvent.forResult();
-                    if(!result?.card) break;
+                    if (!result?.card) break;
 
-                    const card=result.card;
+                    const card = result.card;
 
-                    if(event.cards.length==0){
+                    // 记录所有最终判定结果
+                    event.judgeCards.push(card);
+
+                    // 从判定事件中寻找原判定牌
+                    // 如果没有改判，通常不会存在与最终结果不同的牌
+                    const oldCard = judgeEvent.orderingCards?.find(function (current) {
+                        return current !== card;
+                    }) || null;
+
+                    // 实时更新全体玩家的展示区域
+                    updateDisplay(card, event.judgeCards.length - 1, oldCard);
+
+                    // 保留原有的点数趋势判断
+                    if (event.cards.length == 0) {
                         event.cards.push(card);
                     }
-                    else{
-                        const last=event.cards[event.cards.length-1];
-                        const lastNumber=get.number(last);
-                        const currentNumber=get.number(card);
+                    else {
+                        const last = event.cards[event.cards.length - 1];
+                        const lastNumber = get.number(last);
+                        const currentNumber = get.number(card);
 
                         // 第一次出现不同点数时确定趋势
-                        if(event.direction==0){
-                            if(currentNumber>lastNumber){
-                                event.direction=1;
+                        if (event.direction == 0) {
+                            if (currentNumber > lastNumber) {
+                                event.direction = 1;
                             }
-                            else if(currentNumber<lastNumber){
-                                event.direction=-1;
+                            else if (currentNumber < lastNumber) {
+                                event.direction = -1;
                             }
+
                             event.cards.push(card);
                         }
+
                         // 递增趋势：允许相等或增加
-                        else if(event.direction==1){
-                            if(currentNumber<lastNumber){
+                        else if (event.direction == 1) {
+                            if (currentNumber < lastNumber) {
                                 break;
                             }
+
                             event.cards.push(card);
                         }
+
                         // 递减趋势：允许相等或减少
-                        else if(event.direction==-1){
-                            if(currentNumber>lastNumber){
+                        else if (event.direction == -1) {
+                            if (currentNumber > lastNumber) {
                                 break;
                             }
+
                             event.cards.push(card);
                         }
                     }
 
-                    const again=await player.chooseControl("继续判定","停止判定")
-                        .set("prompt","是否继续发动【算赋】？")
-                        .set("ai",function(){
+                    const again = await player.chooseControl("继续判定", "停止判定")
+                        .set("prompt", "是否继续发动【算赋】？")
+                        .set("ai", function () {
                             return "继续判定";
                         })
                         .forResult();
 
-                    if(again.control!="继续判定") break;
+                    if (again.control != "继续判定") break;
                 }
 
-                if(event.cards.length){
-                    const gainCards=event.cards.filterInD();
-                    if(gainCards.length){
-                        await player.gain(gainCards,"gain2");
+                // 等待最后一次改判动画完成
+                await game.delay(0.7);
+
+                // 只获得符合单调规则且仍在弃牌堆中的牌
+                if (event.cards.length) {
+                    const gainCards = event.cards.filterInD("d");
+
+                    if (gainCards.length) {
+                        await player.gain(gainCards, "gain2");
                     }
                 }
+
+                // 获得牌后再收起展示区域
+                await game.delay(0.3);
+                closeDisplay();
             }
         },
     };
+
 
     lib.translate.yun_yiqu='易取';
     lib.translate.yun_yiqu_info='你的回合外，当有牌因弃置或判定而进入弃牌堆时，你可以用一张相同点数的牌替换之';
@@ -1450,5 +2073,5 @@
     };
 
 
-    console.log("【郧阳更新】第三组技能文件加载成功");
+    console.log("【郧阳扩展】第三组技能文件加载成功");
 })();

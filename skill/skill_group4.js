@@ -427,14 +427,12 @@
                 "连憧：是否用牌堆顶的一张牌蓄谋？"
             ).set("ai",()=>true).forResult();
 
-            console.log("[连憧] chooseBool结果：",result);
 
             if(!result?.bool) return;
 
             // 获取牌堆顶的一张牌
             const cards=get.cards();
 
-            console.log("[连憧] 蓄谋牌：",cards);
 
             // 将牌堆顶的牌作为“蓄谋”牌放入判定区
             await player.addJudge(
@@ -442,7 +440,6 @@
                 cards
             );
 
-            console.log("[连憧] 蓄谋完成");
         },
 
         "_priority":0,
@@ -1175,11 +1172,7 @@
                     player.logSkill("yun_qinken");
                     player.gain(cards,"gain2");
                 }else{
-                    console.log("[勤恳] 未找到可获得的实体牌",{
-                        damageCard:trigger.card,
-                        useEvent:useEvent,
-                        useCards:useEvent&&useEvent.cards,
-                    });
+                    
                 }
             }
         },
@@ -1202,75 +1195,193 @@
             return true;
         },
         async content(event,trigger,player){
-        // 第一步：询问是否发动技能
-        const activate=await player.chooseBool(
-            "鬼影：是否观看牌堆顶两张牌并修改判定？"
-        ).set("ai",()=>true).forResult();
+            // 全局提示框：所有客户端同步显示
+            function showGuiyingNotice(message){
+                game.broadcastAll(function(text){
 
-        if(!activate.bool) return;
+                    // 创建提示框
+                    const box=document.createElement("div");
+                    box.textContent=text;
 
-        // 观看牌堆顶两张牌
-        const cards=get.cards(2);
-        if(!cards||cards.length<2){
-            if(cards&&cards.length){
+                    // 提示框样式
+                    box.style.cssText=`
+                        position:fixed;
+                        top:30%;
+                        left:50%;
+                        transform:translateX(-50%);
+                        z-index:99999;
+                        padding:12px 28px;
+                        background:rgba(20,20,20,0.88);
+                        border:1px solid rgba(220,190,130,0.8);
+                        border-radius:8px;
+                        color:#fff;
+                        font-size:20px;
+                        font-weight:bold;
+                        text-align:center;
+                        white-space:nowrap;
+                        pointer-events:none;
+                        opacity:0;
+                        animation:yun_guiying_notice 2s ease forwards;
+                    `;
+
+                    // 添加动画样式（只创建一次）
+                    if(!document.getElementById("yun_guiying_notice_style")){
+                        const style=document.createElement("style");
+                        style.id="yun_guiying_notice_style";
+                        style.textContent=`
+                            @keyframes yun_guiying_notice{
+                                0%{
+                                    opacity:0;
+                                    transform:translate(-50%,-15px);
+                                }
+                                15%{
+                                    opacity:1;
+                                    transform:translate(-50%,0);
+                                }
+                                80%{
+                                    opacity:1;
+                                    transform:translate(-50%,0);
+                                }
+                                100%{
+                                    opacity:0;
+                                    transform:translate(-50%,-10px);
+                                }
+                            }
+                        `;
+                        document.head.appendChild(style);
+                    }
+
+                    document.body.appendChild(box);
+
+                    // 动画结束后移除提示框
+                    setTimeout(function(){
+                        box.remove();
+                    },2000);
+
+                },message);
+            }
+
+            // 第一步：询问是否发动技能
+            const activate=await player.chooseBool(
+                "鬼影：是否观看牌堆顶两张牌并修改判定？"
+            ).set("ai",()=>true).forResult();
+
+            if(!activate.bool) return;
+
+            // 记录技能发动
+            game.log(player,"发动了技能【鬼影】");
+
+            // 观看牌堆顶两张牌
+            const cards=get.cards(2);
+
+            // 记录观看行为
+            game.log(player,"观看了牌堆顶的两张牌");
+            if(!cards||cards.length<2){
+                if(cards&&cards.length){
+                    await game.cardsDiscard(cards);
+                }
+                return;
+            }
+
+            // 将两张牌正式置入处理区
+            await game.cardsGotoOrdering(cards);
+
+            // 选择其中一张作为新的判定牌
+            const result=await player.chooseButton([
+                "鬼影：选择一张牌代替判定，另一张交给其他角色",
+                cards
+            ],true).set("ai",button=>{
+                const trigger=_status.event.getTrigger();
+                return trigger.judge(button.link);
+            }).forResult();
+
+            if(!result.bool||!result.links||!result.links.length){
                 await game.cardsDiscard(cards);
+                return;
             }
-            return;
-        }
 
-        // 选择其中一张作为新的判定牌
-        const result=await player.chooseButton([
-            "鬼影：选择一张牌代替判定，另一张交给其他角色",
-            cards
-        ],true).set("ai",button=>{
-            const trigger=_status.event.getTrigger();
-            return trigger.judge(button.link);
-        }).forResult();
+            const replaceCard=result.links[0];
+            const giveCard=cards.find(card=>card!=replaceCard);
 
-        if(!result.bool||!result.links||!result.links.length){
-            await game.cardsDiscard(cards);
-            return;
-        }
+            // 选择一名其他角色获得另一张牌
+            const targetResult=await player.chooseTarget(
+                "鬼影：将另一张牌交给一名其他角色",
+                true,
+                (card,player,target)=>target!=player
+            ).set("ai",target=>get.attitude(_status.event.player,target))
+            .forResult();
 
-        const replaceCard=result.links[0];
-        const giveCard=cards.find(card=>card!=replaceCard);
-
-        // 选择一名其他角色获得另一张牌
-        const targetResult=await player.chooseTarget(
-            "鬼影：将另一张牌交给一名其他角色",
-            true,
-            (card,player,target)=>target!=player
-        ).set("ai",target=>get.attitude(_status.event.player,target))
-        .forResult();
-
-        if(!targetResult.bool||!targetResult.targets.length){
-            await game.cardsDiscard(cards);
-            return;
-        }
-
-        const target=targetResult.targets[0];
-
-        // 用所选牌替换当前判定牌
-        const oldCard=trigger.player.judging[0];
-        if(oldCard){
-            if(oldCard.clone){
-                oldCard.clone.classList.remove("thrownhighlight");
-                game.broadcast(card=>{
-                    if(card.clone) card.clone.classList.remove("thrownhighlight");
-                },oldCard);
-                game.addVideo("deletenode",player,get.cardsInfo([oldCard.clone]));
+            if(!targetResult.bool||!targetResult.targets.length){
+                await game.cardsDiscard(cards);
+                return;
             }
-            await game.cardsDiscard(oldCard);
-        }
 
-        trigger.player.judging[0]=replaceCard;
-        trigger.orderingCards.add(replaceCard);
-        game.log(trigger.player,"的判定牌改为",replaceCard);
+            const target=targetResult.targets[0];
 
-        // 将另一张牌交给目标角色
-        await player.give(giveCard,target);
-        await game.delay(2);
-    },
+            // 用所选牌替换当前判定牌
+            const oldCard=trigger.player.judging[0];
+            if(oldCard){
+                if(oldCard.clone){
+                    oldCard.clone.classList.remove("thrownhighlight");
+                    game.broadcast(card=>{
+                        if(card.clone) card.clone.classList.remove("thrownhighlight");
+                    },oldCard);
+                    game.addVideo("deletenode",player,get.cardsInfo([oldCard.clone]));
+                }
+                await game.cardsDiscard(oldCard);
+            }
+
+            // 将所选牌设置为新的判定牌
+            trigger.player.judging[0]=replaceCard;
+            trigger.orderingCards.add(replaceCard);
+
+            // 记录改判结果
+            game.log(
+                player,
+                "将",
+                trigger.player,
+                "的判定牌改为",
+                replaceCard
+            );
+
+            // 播放指向判定角色的动画
+            player.line(trigger.player,"green");
+
+            // 全局提示改判结果
+            showGuiyingNotice(
+                "【鬼影】"+get.translation(player)+
+                " 将 "+get.translation(trigger.player)+
+                " 的判定牌改为："+get.translation(replaceCard)
+            );
+
+            // 留出展示时间
+            await game.delay(2);
+
+            
+            // 记录赠牌行为
+            game.log(
+                player,
+                "交给了",
+                target,
+                "一张牌"
+            );
+
+            // 播放指向目标角色的动画
+            player.line(target,"green");
+
+            // 将另一张牌交给目标角色
+            // player.give本身会执行实际的赠牌动作及动画
+            await player.give(giveCard,target);
+
+            // 全局提示赠牌结果
+            showGuiyingNotice(
+                "【鬼影】"+get.translation(player)+
+                " 交给了 "+get.translation(target)+
+                "一张牌"
+            );
+
+            await game.delay(2);
+        },
         ai:{
             rejudge:true,
             tag:{
@@ -1487,7 +1598,13 @@
                 if(!adjacent(targets[0],targets[1])) return;
 
                 player.logSkill("yun_yaozhen",targets);
-                game.swapSeat(targets[0],targets[1]);
+                game.broadcastAll(
+                    function(target1,target2){
+                        game.swapSeat(target1,target2);
+                    },
+                    targets[0],
+                    targets[1]
+                );
             }else{
                 // 非主公：选择一名相邻的非主公角色交换座次
                 const result=await player.chooseTarget(
@@ -1508,7 +1625,13 @@
                 if(!adjacent(player,target)||target.isZhu) return;
 
                 player.logSkill("yun_yaozhen",target);
-                game.swapSeat(player,target);
+                game.broadcastAll(
+                    function(target1,target2){
+                        game.swapSeat(target1,target2);
+                    },
+                    player,
+                    target
+                );
             }
         },
         "_priority":0,

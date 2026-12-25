@@ -126,9 +126,9 @@ precontent:function(){
         },
         connect:true,
     },
-    intro:"郧阳扩展是一款无名杀原创武将扩展，收录36名原创武将及其专属技能，涵盖2023届一班毕业生及六名代课教师。",
+    intro:"郧阳杀扩展武将卡牌，包含36个新武将的扩展包，武将涵盖2023届一班毕业生及六名代课教师，尽情体验。",
     author:"绝影梧桐",
     diskURL:"",
     forumURL:"",
-    version:"1.0.1",
+    version:"1.0.2",
 },files:{"character":[],"card":[],"skill":[]}}})

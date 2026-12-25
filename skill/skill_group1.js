@@ -470,7 +470,7 @@
                     // 设置提示条样式
                     node.style.cssText = [
                         "position:fixed",
-                        "top:30%",
+                        "top:35%",
                         "left:50%",
                         "transform:translateX(-50%)",
                         "z-index:99999",
@@ -479,7 +479,7 @@
                         "padding:12px 24px",
                         "border:2px solid #d6b46a",
                         "border-radius:8px",
-                        "background:rgba(25,25,25,0.92)",
+                        "background:rgba(25,25,25,0.6)",
                         "color:#ffffff",
                         "font-size:18px",
                         "font-weight:bold",
@@ -1151,8 +1151,7 @@
             
             // 覆盖更新标记
             player.removeMark("yun_yuxing");
-            player.addMark("yun_yuxing", player.storage.yun_yuxing);            
-            console.log("当前回复体力总计:", player.storage.yun_yuxing);
+            player.addMark("yun_yuxing", player.storage.yun_yuxing);       
         }
     };
 
@@ -1570,77 +1569,56 @@
     //柏非桐技能组
 
     lib.skill.yun_shenyun={
-        audio: 2,
-        // 出牌阶段使用牌时触发
-        trigger: {
-            player: "useCard",
+        audio:2,
+        // 每次使用牌时触发
+        trigger:{
+            player:"useCard",
         },
-        direct: true,
-        filter(event, player) {
-            // 当前必须是自己的回合
-            if(player != _status.currentPhase){
-                return false;
-            }
-            // 没有上一张牌记录
-            if (!player.storage.yun_shenyun_last) {
-                return false;
-            }
-            // 当前牌类型
-            var currentType = get.type2(event.card);
-            // 上一张牌类型
-            var lastType = player.storage.yun_shenyun_last;
-            // 类型相同
-            return currentType == lastType;
+        direct:true,
+        // 当前必须是自己的回合
+        filter(event,player){
+            return player==_status.currentPhase;
         },
-
-        content() {
-            "step 0"
-            player.chooseBool(
+        async content(event,trigger,player){
+            //================================
+            // 第一步：读取上一张牌的类型
+            //================================
+            const lastType=player.storage.yun_shenyun_last;
+            // 当前使用牌的类型
+            const currentType=get.type2(trigger.card);
+            //================================
+            // 第二步：立即更新记录
+            //================================
+            if(currentType){
+                player.storage.yun_shenyun_last=currentType;
+            }
+            else{
+                delete player.storage.yun_shenyun_last;
+            }
+            //================================
+            // 第三步：比较牌的类型
+            //================================
+            // 没有上一张牌记录，或者类型不同，不发动摸牌效果
+            if(!lastType||!currentType||lastType!=currentType){
+                return;
+            }
+            //================================
+            // 第四步：询问是否摸牌
+            //================================
+            const result=await player.chooseBool(
                 "神韵：是否摸一张牌？"
-            )
-            .set("ai", function () {
-                return true;
-            });
-
-            "step 1"
-            if (result.bool) {
+            ).set("ai",()=>true).forResult();
+            if(result.bool){
                 player.logSkill("yun_shenyun");
-                player.draw();
+                await player.draw();
             }
         },
 
-        group: [
-            "yun_shenyun_record",
-            "yun_shenyun_clear",
-        ],
-
+        group:["yun_shenyun_clear",],
         subSkill:{
-            //================================
-            // 记录上一张使用牌类型
-            //================================
-            record:{
-                trigger:{
-                    player:"useCardAfter",
-                },
-                forced:true,
-                popup:false,
-                silent:true,
-                content(){
-                    var type=get.type2(trigger.card);
-                    if(type){
-                        player.storage.yun_shenyun_last=type;
-                        player.markSkill("yun_shenyun_record");
 
-                    }
-                    else{
-                        delete player.storage.yun_shenyun_last;
-                        player.unmarkSkill("yun_shenyun_record");
-                    }
-                },
-                sub:true,
-            },
             //================================
-            // 回合结束清除
+            // 回合结束清除记录
             //================================
             clear:{
                 trigger:{
@@ -1649,11 +1627,8 @@
                 forced:true,
                 popup:false,
                 silent:true,
-
                 content(){
                     delete player.storage.yun_shenyun_last;
-                    player.unmarkSkill("yun_shenyun");
-                    player.unmarkSkill("yun_shenyun_record");
                 },
                 sub:true,
             },
@@ -1661,9 +1636,7 @@
 
         onremove(player){
             delete player.storage.yun_shenyun_last;
-            player.unmarkSkill("yun_shenyun_record");
         },
-
         ai:{
             threaten:1.2,
         },
@@ -1719,27 +1692,28 @@
             );
 
             "step 2"
-            if(result.bool){
-                var card=result.links[0];
-                // 将原区域的牌弃置（装备效果立即失效）
-                game.cardsDiscard(card);
-                // 原判定牌进入弃牌堆
-                game.cardsDiscard(trigger.player.judging[0]);
-                // 替换判定牌
-                trigger.player.judging[0]=card;
-                // 加入判定流程
-                trigger.orderingCards.addArray([card]);
+            if (result.bool) {
+                var card = result.links[0];
 
-                game.log(
-                    player,
-                    "发动了技能",
-                    "【调音】"
-                );
-                game.log(
-                    trigger.player,
-                    "的判定牌改为",
-                    card
-                );
+                // 保存原判定牌，避免后续替换后引用发生变化
+                var oldCard = trigger.player.judging[0];
+
+                // 先将选中的场上牌置入弃牌堆
+                game.cardsDiscard(card);
+
+                // 将原判定牌置入弃牌堆
+                game.cardsDiscard(oldCard);
+
+                // 替换当前判定牌
+                trigger.player.judging[0] = card;
+
+                // 将新判定牌加入当前判定事件的处理列表
+                trigger.orderingCards.add(card);
+
+                // 输出改判日志
+                game.log(player, "发动了技能", "【调音】");
+                game.log(trigger.player, "的判定牌改为", card);
+
                 game.delay(2);
             }
         },
@@ -2181,6 +2155,7 @@
             //========================
             // 回合结束清空记录
             //========================
+            
             clear:{
                 trigger:{
                     global:"phaseAfter",
@@ -2190,15 +2165,24 @@
                 silent:true,
 
                 content:function(){
-                    delete trigger.player.storage.yun_qiangyi;
+                    // 回合结束时，清理所有角色的强忆记录
+                    for(var current of game.players){
+                        delete current.storage.yun_qiangyi;
+                    }
+
+                    // 同时清理已经死亡的角色，避免遗留记录
+                    for(var current of game.dead){
+                        delete current.storage.yun_qiangyi;
+                    }
                 },
             },
+
         },
     };
 
     lib.translate.yun_qiangyi='强忆';
     lib.translate.yun_qiangyi_info='当一名角色在一个回合内使用三种类型的牌后，你可以摸一张牌';
     
-    console.log("【郧阳更新】第一组技能文件加载成功");
+    console.log("【郧阳扩展】第一组技能文件加载成功");
 
 })();
